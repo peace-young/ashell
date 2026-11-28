@@ -4218,6 +4218,155 @@ impl Ashell {
                             }),
                     ),
             )
+            .child(self.render_quick_commands_section(cx))
+    }
+
+    fn render_quick_commands_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let commands = self.config.quick_commands().to_vec();
+
+        v_flex()
+            .flex_none()
+            .w_full()
+            .gap_2()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_size(ui_rems(0.833))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(cx.theme().foreground)
+                            .truncate()
+                            .child(t!("quick_commands")),
+                    )
+                    .child(
+                        pointer_button("new-quick-command")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Plus)
+                            .tooltip(t!("new_quick_command").to_string())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.show_quick_command_dialog(None, window, cx);
+                            })),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_h(px(160.))
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .when(commands.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_size(ui_rems(0.75))
+                                .text_color(cx.theme().muted_foreground)
+                                .py_1()
+                                .child(t!("quick_commands_empty")),
+                        )
+                    })
+                    .children(
+                        commands
+                            .iter()
+                            .map(|command| self.render_quick_command_row(command, cx)),
+                    ),
+            )
+    }
+
+    fn render_quick_command_row(
+        &self,
+        command: &crate::session::config::QuickCommand,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let run_command = command.command.clone();
+        let edit_id = command.id.clone();
+        let delete_id = command.id.clone();
+
+        div()
+            .id(ElementId::Name(
+                format!("quick-command-{}", command.id).into(),
+            ))
+            .w_full()
+            .min_w(px(0.))
+            .pl_1()
+            .pr_1()
+            .py_1()
+            .rounded_sm()
+            .hover(|this| this.bg(cx.theme().secondary))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.run_quick_command(&run_command, cx);
+                }),
+            )
+            .context_menu({
+                let view = cx.entity();
+                move |menu, window, _| {
+                    let edit_value = edit_id.clone();
+                    let delete_value = delete_id.clone();
+                    menu.item(
+                        PopupMenuItem::new(t!("edit_quick_command").to_string()).on_click(
+                            window.listener_for(&view, move |this, _, window, cx| {
+                                let command = this
+                                    .config
+                                    .quick_commands()
+                                    .iter()
+                                    .find(|command| command.id == edit_value)
+                                    .cloned();
+                                this.show_quick_command_dialog(command, window, cx);
+                            }),
+                        ),
+                    )
+                    .item(
+                        PopupMenuItem::new(t!("delete_quick_command").to_string()).on_click(
+                            window.listener_for(&view, move |this, _, _, cx| {
+                                this.remove_quick_command(&delete_value, cx);
+                            }),
+                        ),
+                    )
+                }
+            })
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w(px(0.))
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Icon::new(IconName::Play)
+                            .with_size(Size::XSmall)
+                            .flex_none()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .truncate()
+                                    .text_size(ui_rems(0.833))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(command.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .truncate()
+                                    .text_size(ui_rems(0.7))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(command.command.clone()),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn render_window_controls(
@@ -5306,8 +5455,10 @@ impl Ashell {
                             tab_id: tab_id.to_string(),
                             search_highlights: this.search_highlight_map(
                                 tab_id,
-                                cx.theme().danger.opacity(0.35),
-                                cx.theme().danger.opacity(0.70),
+                                // Light yellow background for matches; a stronger
+                                // yellow marks the current match.
+                                hsla(50.0 / 360.0, 0.9, 0.68, 0.45),
+                                hsla(45.0 / 360.0, 1.0, 0.55, 0.75),
                             ),
                         },
                     ));

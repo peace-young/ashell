@@ -20,7 +20,7 @@ use rust_i18n::t;
 use crate::{
     Ashell,
     app::controls::{pointer_button, pointer_switch, ui_rems},
-    session::config::AuthMethod,
+    session::config::{AuthMethod, QuickCommand},
     system::{RemoteProcess, format_bytes},
     text_encoding::{FILE_ENCODINGS, TERMINAL_ENCODINGS, TextEncoding},
 };
@@ -1728,6 +1728,230 @@ impl Ashell {
         };
         self.active_dialog = None;
         self.editing_connection_group = None;
+        window.close_dialog(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn show_quick_command_dialog(
+        &mut self,
+        command: Option<QuickCommand>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_dialog.is_some() {
+            return;
+        }
+        let editing_id = command.as_ref().map(|command| command.id.clone());
+        let is_editing = editing_id.is_some();
+        let existing_commands = self.config.quick_commands().to_vec();
+        self.active_dialog = Some(crate::app::DialogKind::QuickCommand);
+        self.editing_quick_command = editing_id.clone();
+        Self::set_input_value(
+            &self.quick_command_name_input,
+            command
+                .as_ref()
+                .map(|command| command.name.clone())
+                .unwrap_or_default(),
+            window,
+            cx,
+        );
+        Self::set_input_value(
+            &self.quick_command_command_input,
+            command
+                .as_ref()
+                .map(|command| command.command.clone())
+                .unwrap_or_default(),
+            window,
+            cx,
+        );
+
+        let view = cx.entity();
+        let name_input = self.quick_command_name_input.clone();
+        let command_input = self.quick_command_command_input.clone();
+        let focus_input = name_input.clone();
+        window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
+            dialog
+                .title(if is_editing {
+                    t!("edit_quick_command").to_string()
+                } else {
+                    t!("new_quick_command").to_string()
+                })
+                .w(px(420.))
+                .close_button(false)
+                .overlay_closable(false)
+                .on_close({
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        view.update(cx, |this, cx| {
+                            if this.active_dialog == Some(crate::app::DialogKind::QuickCommand) {
+                                this.active_dialog = None;
+                                this.editing_quick_command = None;
+                            }
+                            cx.notify();
+                        });
+                    }
+                })
+                .content({
+                    let view = view.clone();
+                    let name_input = name_input.clone();
+                    let command_input = command_input.clone();
+                    let existing_commands = existing_commands.clone();
+                    let editing_id = editing_id.clone();
+                    move |content, window, cx| {
+                        let name = name_input.read(cx).value().trim().to_string();
+                        let command_text = command_input.read(cx).value().trim().to_string();
+                        let duplicate = existing_commands.iter().any(|existing| {
+                            existing.name.eq_ignore_ascii_case(&name)
+                                && editing_id
+                                    .as_ref()
+                                    .is_none_or(|old| &existing.id != old)
+                        });
+                        let error = if name.is_empty() {
+                            Some(t!("quick_command_name_required").to_string())
+                        } else if command_text.is_empty() {
+                            Some(t!("quick_command_command_required").to_string())
+                        } else if duplicate {
+                            Some(t!("quick_command_name_exists").to_string())
+                        } else {
+                            None
+                        };
+
+                        content.child(
+                            v_flex()
+                                .gap_3()
+                                .child(
+                                    v_flex()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_size(ui_rems(0.75))
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(t!("name")),
+                                        )
+                                        .child(Input::new(&name_input).w_full().tab_index(0)),
+                                )
+                                .child(
+                                    v_flex()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_size(ui_rems(0.75))
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(t!("command")),
+                                        )
+                                        .child(Input::new(&command_input).w_full().tab_index(1)),
+                                )
+                                .when_some(error.clone(), |this, message| {
+                                    this.child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(cx.theme().danger)
+                                            .child(message),
+                                    )
+                                })
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            pointer_button("quick-command-cancel")
+                                                .ghost()
+                                                .label(t!("cancel").to_string())
+                                                .on_click(window.listener_for(
+                                                    &view,
+                                                    |this, _, window, cx| {
+                                                        this.active_dialog = None;
+                                                        this.editing_quick_command = None;
+                                                        window.close_dialog(cx);
+                                                        cx.notify();
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            pointer_button("quick-command-save")
+                                                .primary()
+                                                .label(t!("save").to_string())
+                                                .disabled(error.is_some())
+                                                .on_click(window.listener_for(
+                                                    &view,
+                                                    |this, _, window, cx| {
+                                                        this.submit_quick_command_dialog(
+                                                            window, cx,
+                                                        );
+                                                    },
+                                                )),
+                                        ),
+                                ),
+                        )
+                    }
+                })
+        });
+        window.defer(cx, move |window, cx| {
+            focus_input.read(cx).focus_handle(cx).focus(window, cx);
+        });
+    }
+
+    pub(crate) fn submit_quick_command_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self
+            .quick_command_name_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let command_text = self
+            .quick_command_command_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if name.is_empty() || command_text.is_empty() {
+            return;
+        }
+
+        let editing_id = self.editing_quick_command.clone();
+        let mut commands = self.config.quick_commands().to_vec();
+        let duplicate = commands.iter().any(|existing| {
+            existing.name.eq_ignore_ascii_case(&name)
+                && editing_id.as_ref().is_none_or(|old| &existing.id != old)
+        });
+        if duplicate {
+            return;
+        }
+
+        if let Some(id) = editing_id.as_deref() {
+            for existing in &mut commands {
+                if existing.id == id {
+                    existing.name = name;
+                    existing.command = command_text;
+                    break;
+                }
+            }
+        } else {
+            commands.push(QuickCommand::new(name, command_text));
+        }
+
+        let previous_config = self.config.cache.clone();
+        self.config.set_quick_commands(commands);
+        if let Err(err) = self.config.save() {
+            self.config.cache = previous_config;
+            tracing::warn!("failed to save quick command: {err:#}");
+            self.status = format!("{}: {err:#}", t!("save")).into();
+            cx.notify();
+            return;
+        }
+
+        self.status = if editing_id.is_some() {
+            t!("quick_command_updated").into()
+        } else {
+            t!("quick_command_created").into()
+        };
+        self.active_dialog = None;
+        self.editing_quick_command = None;
         window.close_dialog(cx);
         cx.notify();
     }
