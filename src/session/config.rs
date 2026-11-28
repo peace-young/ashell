@@ -268,6 +268,27 @@ pub enum LocalTerminalShell {
     GitBash,
 }
 
+/// A frequently-used command stored in the sidebar for one-click execution.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuickCommand {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub command: String,
+}
+
+impl QuickCommand {
+    pub fn new(name: String, command: String) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            command,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfigFile {
     #[serde(default = "default_follow_system_theme")]
@@ -306,6 +327,8 @@ pub struct ConfigFile {
     pub connection_groups: Vec<String>,
     #[serde(default)]
     pub collapsed_connection_groups: HashSet<String>,
+    #[serde(default)]
+    pub quick_commands: Vec<QuickCommand>,
     /// Shell commands recorded for each SSH session ID.
     #[serde(default)]
     pub command_history: HashMap<String, Vec<String>>,
@@ -483,6 +506,7 @@ impl Default for ConfigFile {
             sessions: Vec::new(),
             connection_groups: Vec::new(),
             collapsed_connection_groups: HashSet::new(),
+            quick_commands: Vec::new(),
             command_history: HashMap::new(),
             command_history_revision: 0,
             remember_tabs: false,
@@ -746,6 +770,14 @@ impl ConfigStore {
 
     pub fn sessions(&self) -> &[Session] {
         &self.cache.sessions
+    }
+
+    pub fn quick_commands(&self) -> &[QuickCommand] {
+        &self.cache.quick_commands
+    }
+
+    pub fn set_quick_commands(&mut self, quick_commands: Vec<QuickCommand>) {
+        self.cache.quick_commands = quick_commands;
     }
 
     pub fn replace_sessions(&mut self, sessions: Vec<Session>) {
@@ -1517,6 +1549,7 @@ impl ConfigStore {
         disk_config.title_bar_style = local_config.title_bar_style;
         disk_config.cursor_style = local_config.cursor_style;
         disk_config.collapsed_connection_groups = local_config.collapsed_connection_groups;
+        disk_config.quick_commands = local_config.quick_commands;
         if local_config.command_history_revision >= disk_config.command_history_revision {
             disk_config.command_history = local_config.command_history;
             disk_config.command_history_revision = local_config.command_history_revision;

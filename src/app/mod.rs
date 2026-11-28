@@ -251,6 +251,7 @@ pub(crate) enum DialogKind {
     Transfers,
     NewSsh,
     ConnectionGroup,
+    QuickCommand,
     SftpRename,
     SftpEditor,
     Processes,
@@ -308,6 +309,9 @@ pub(crate) struct Ashell {
     pub(crate) connection_filter_input: Entity<InputState>,
     pub(crate) connection_group_name_input: Entity<InputState>,
     pub(crate) command_history_filter_input: Entity<InputState>,
+    pub(crate) quick_command_filter_input: Entity<InputState>,
+    pub(crate) quick_command_name_input: Entity<InputState>,
+    pub(crate) quick_command_command_input: Entity<InputState>,
     pub(crate) connection_management_mode: bool,
     pub(crate) selected_connection_ids: HashSet<String>,
     pub(crate) selected_command_history: HashSet<(String, usize)>,
@@ -316,6 +320,7 @@ pub(crate) struct Ashell {
     pub(crate) ssh_config_selected: Option<usize>,
     pub(crate) editing_session_id: Option<String>,
     pub(crate) editing_connection_group: Option<String>,
+    pub(crate) editing_quick_command: Option<String>,
     pub(crate) follow_system_theme: bool,
     pub(crate) theme_mode: ThemeMode,
     pub(crate) light_theme_name: SharedString,
@@ -368,6 +373,8 @@ pub(crate) struct Ashell {
     transfer_progress_dirty: bool,
     pub(crate) show_transfers_dialog: bool,
     pub(crate) show_command_history: bool,
+    pub(crate) show_quick_commands: bool,
+    pub(crate) selected_quick_command: Option<String>,
     pub(crate) ssh_command_buffers: HashMap<String, String>,
     pub(crate) ssh_command_starts: HashMap<String, (usize, usize)>,
     pub(crate) ssh_command_input_uncertain: HashSet<String>,
@@ -589,8 +596,18 @@ impl Ashell {
         let connection_group_name_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("connection_group_name").to_string())
         });
+        let quick_command_name_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("quick_command_name_placeholder").to_string())
+        });
+        let quick_command_command_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("quick_command_command_placeholder").to_string())
+        });
         let command_history_filter_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("filter_command_history").to_string())
+        });
+        let quick_command_filter_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("filter_quick_commands").to_string())
         });
         let config = ConfigStore::load().unwrap_or_else(|err| {
             tracing::warn!("failed to load config: {err:#}");
@@ -700,6 +717,9 @@ impl Ashell {
             cx.subscribe_in(&connection_filter_input, window, Self::on_input_event),
             cx.subscribe_in(&connection_group_name_input, window, Self::on_input_event),
             cx.subscribe_in(&command_history_filter_input, window, Self::on_input_event),
+            cx.subscribe_in(&quick_command_filter_input, window, Self::on_input_event),
+            cx.subscribe_in(&quick_command_name_input, window, Self::on_input_event),
+            cx.subscribe_in(&quick_command_command_input, window, Self::on_input_event),
             cx.subscribe_in(&sync_endpoint_input, window, Self::on_input_event),
             cx.subscribe_in(&sync_username_input, window, Self::on_input_event),
             cx.subscribe_in(&sync_webdav_password_input, window, Self::on_input_event),
@@ -768,8 +788,21 @@ impl Ashell {
         connection_group_name_input.update(cx, |input, cx| {
             input.set_placeholder(t!("connection_group_name").to_string(), window, cx);
         });
+        quick_command_name_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("quick_command_name_placeholder").to_string(), window, cx);
+        });
+        quick_command_command_input.update(cx, |input, cx| {
+            input.set_placeholder(
+                t!("quick_command_command_placeholder").to_string(),
+                window,
+                cx,
+            );
+        });
         command_history_filter_input.update(cx, |input, cx| {
             input.set_placeholder(t!("filter_command_history").to_string(), window, cx);
+        });
+        quick_command_filter_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("filter_quick_commands").to_string(), window, cx);
         });
         remote_process_filter_input.update(cx, |input, cx| {
             input.set_placeholder(t!("filter_processes").to_string(), window, cx);
@@ -827,6 +860,9 @@ impl Ashell {
             connection_filter_input,
             connection_group_name_input,
             command_history_filter_input,
+            quick_command_filter_input,
+            quick_command_name_input,
+            quick_command_command_input,
             connection_management_mode: false,
             selected_connection_ids: HashSet::new(),
             selected_command_history: HashSet::new(),
@@ -835,6 +871,7 @@ impl Ashell {
             ssh_config_selected: None,
             editing_session_id: None,
             editing_connection_group: None,
+            editing_quick_command: None,
             follow_system_theme,
             theme_mode,
             light_theme_name,
@@ -904,6 +941,8 @@ impl Ashell {
             transfer_progress_dirty: false,
             show_transfers_dialog: false,
             show_command_history: false,
+            show_quick_commands: false,
+            selected_quick_command: None,
             ssh_command_buffers: HashMap::new(),
             ssh_command_starts: HashMap::new(),
             ssh_command_input_uncertain: HashSet::new(),
