@@ -437,6 +437,162 @@ impl Ashell {
             .child(self.render_command_history_popover_content(cx))
     }
 
+    fn render_quick_commands_popover(
+        &self,
+        popover_id: &'static str,
+        trigger_id: &'static str,
+        anchor: Anchor,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        Popover::new(popover_id)
+            .anchor(anchor)
+            .open(self.show_quick_commands)
+            .on_open_change(cx.listener(|this, open, _, cx| {
+                if this.show_quick_commands != *open {
+                    this.show_quick_commands = *open;
+                    if !*open {
+                        this.selected_quick_command = None;
+                    }
+                    cx.notify();
+                }
+            }))
+            .trigger(
+                pointer_button(trigger_id)
+                    .ghost()
+                    .icon(IconName::Play)
+                    .label(t!("quick_commands").to_string())
+                    .tooltip(t!("quick_commands").to_string()),
+            )
+            .w(px(480.))
+            .p_0()
+            .child(self.render_quick_commands_popover_content(cx))
+    }
+
+    fn render_quick_commands_popover_content(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let commands = self.config.quick_commands().to_vec();
+        let filter = self
+            .quick_command_filter_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_lowercase();
+        let filtered_commands = commands
+            .iter()
+            .filter(|command| {
+                filter.is_empty()
+                    || command.name.to_lowercase().contains(&filter)
+                    || command.command.to_lowercase().contains(&filter)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let visible_rows = filtered_commands.len().min(10);
+        let list_height = if visible_rows == 0 {
+            px(72.)
+        } else {
+            px(visible_rows as f32 * 40. + visible_rows.saturating_sub(1) as f32 * 8.)
+        };
+        let theme = cx.theme().clone();
+
+        v_flex()
+            .w_full()
+            .p_3()
+            .gap_2()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .on_mouse_down(MouseButton::Right, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child(t!("quick_commands")),
+                    )
+                    .child(
+                        pointer_button("new-quick-command")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Plus)
+                            .tooltip(t!("new_quick_command").to_string())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.show_quick_command_dialog(None, window, cx);
+                            })),
+                    )
+                    .child(
+                        pointer_button("close-quick-commands")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Close)
+                            .tooltip(t!("close_quick_commands").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_quick_commands(cx);
+                            })),
+                    ),
+            )
+            .child(
+                Input::new(&self.quick_command_filter_input)
+                    .w_full()
+                    .min_w(px(0.)),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(list_height)
+                    .flex_none()
+                    .min_h(px(0.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .h_full()
+                            .id("quick-commands-scroll")
+                            .overflow_y_scroll()
+                            .child(if commands.is_empty() {
+                                div()
+                                    .w_full()
+                                    .py_4()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(ui_rems(0.833))
+                                    .text_color(theme.muted_foreground)
+                                    .child(t!("quick_commands_empty"))
+                                    .into_any_element()
+                            } else if filtered_commands.is_empty() {
+                                div()
+                                    .w_full()
+                                    .py_4()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(ui_rems(0.833))
+                                    .text_color(theme.muted_foreground)
+                                    .child(t!("no_matching_commands"))
+                                    .into_any_element()
+                            } else {
+                                v_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .children(filtered_commands.iter().map(|command| {
+                                        let selected = self.selected_quick_command.as_deref()
+                                            == Some(command.id.as_str());
+                                        self.render_quick_command_row(command, selected, cx)
+                                    }))
+                                    .into_any_element()
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_terminal_encoding_button(
         &self,
         id: &'static str,
@@ -542,6 +698,12 @@ impl Ashell {
             .bg(cx.theme().tab_bar)
             .child(self.render_status_indicator(cx))
             .child(self.render_transfers_button("sftp-transfers-minimized", cx))
+            .child(self.render_quick_commands_popover(
+                "sftp-quick-commands-minimized-popover",
+                "sftp-quick-commands-minimized",
+                Anchor::BottomRight,
+                cx,
+            ))
             .child(self.render_command_history_popover(
                 "sftp-command-history-minimized-popover",
                 "sftp-command-history-minimized",
@@ -612,6 +774,12 @@ impl Ashell {
             .child(self.render_status_indicator(cx))
             .when(!self.sftp_panel_minimized, |this| {
                 this.child(self.render_transfers_button("sftp-transfers-header", cx))
+                    .child(self.render_quick_commands_popover(
+                        "sftp-quick-commands-popover",
+                        "sftp-quick-commands",
+                        Anchor::TopRight,
+                        cx,
+                    ))
                     .child(self.render_command_history_popover(
                         "sftp-command-history-popover",
                         "sftp-command-history",
@@ -4220,6 +4388,140 @@ impl Ashell {
             )
     }
 
+    fn render_quick_command_row(
+        &self,
+        command: &crate::session::config::QuickCommand,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let theme = cx.theme().clone();
+        let select_id = command.id.clone();
+        let run_command = command.command.clone();
+        let edit_id = command.id.clone();
+        let delete_id = command.id.clone();
+        let row_id = format!("quick-command-row-{}", command.id);
+        let execute_button_id = format!("execute-quick-command-{}", command.id);
+        let edit_button_id = format!("edit-quick-command-{}", command.id);
+        let delete_button_id = format!("delete-quick-command-{}", command.id);
+
+        h_flex()
+            .id(ElementId::Name(row_id.into()))
+            .w_full()
+            .h(px(40.))
+            .flex_none()
+            .min_w(px(0.))
+            .items_center()
+            .gap_0()
+            .px_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border.opacity(0.6))
+            .bg(if selected {
+                theme.tab_active
+            } else {
+                theme.muted.opacity(0.35)
+            })
+            .group("quick-command-row")
+            .hover(|this| this.bg(theme.secondary.opacity(0.55)))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    let select_value = select_id.clone();
+                    this.selected_quick_command = match this.selected_quick_command.as_deref() {
+                        Some(current) if current == select_value => None,
+                        _ => Some(select_value),
+                    };
+                    cx.notify();
+                }),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_0p5()
+                    .pl_1()
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_size(ui_rems(0.833))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child(command.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_size(ui_rems(0.7))
+                            .text_color(theme.muted_foreground)
+                            .child(command.command.clone()),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1()
+                    .opacity(0.0)
+                    .when(selected, |this| this.opacity(1.0))
+                    .group_hover("quick-command-row", |this| this.opacity(1.0))
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                pointer_button(ElementId::Name(execute_button_id.into()))
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Play)
+                                    .tooltip(t!("execute_command").to_string())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.run_quick_command(&run_command, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                pointer_button(ElementId::Name(edit_button_id.into()))
+                                    .ghost()
+                                    .small()
+                                    .label(t!("edit").to_string())
+                                    .tooltip(t!("edit_quick_command").to_string())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let command = this
+                                            .config
+                                            .quick_commands()
+                                            .iter()
+                                            .find(|command| command.id == edit_id)
+                                            .cloned();
+                                        this.show_quick_command_dialog(command, window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                pointer_button(ElementId::Name(delete_button_id.into()))
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Delete)
+                                    .tooltip(t!("delete_quick_command").to_string())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.remove_quick_command(&delete_id, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_window_controls(
         &self,
         window: &mut Window,
@@ -5306,8 +5608,10 @@ impl Ashell {
                             tab_id: tab_id.to_string(),
                             search_highlights: this.search_highlight_map(
                                 tab_id,
-                                cx.theme().danger.opacity(0.35),
-                                cx.theme().danger.opacity(0.70),
+                                // Light yellow background for matches; a stronger
+                                // yellow marks the current match.
+                                hsla(50.0 / 360.0, 0.9, 0.68, 0.45),
+                                hsla(45.0 / 360.0, 1.0, 0.55, 0.75),
                             ),
                         },
                     ));
