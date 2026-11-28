@@ -4401,6 +4401,8 @@ impl Ashell {
         let delete_id = command.id.clone();
         let row_id = format!("quick-command-row-{}", command.id);
         let execute_button_id = format!("execute-quick-command-{}", command.id);
+        let copy_button_id = format!("copy-quick-command-{}", command.id);
+        let copy_value = command.command.clone();
         let edit_button_id = format!("edit-quick-command-{}", command.id);
         let delete_button_id = format!("delete-quick-command-{}", command.id);
 
@@ -4480,6 +4482,16 @@ impl Ashell {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.run_quick_command(&run_command, cx);
                                     })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                PointerClipboard::new(ElementId::Name(copy_button_id.into()))
+                                    .value(copy_value)
+                                    .tooltip(t!("copy_command").to_string()),
                             ),
                     )
                     .child(
