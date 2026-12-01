@@ -508,6 +508,53 @@ impl Ashell {
         }
     }
 
+    /// Send a quick command to the active terminal as if it were typed,
+    /// followed by Enter.
+    pub(crate) fn run_quick_command(&mut self, command: &str, cx: &mut Context<Self>) {
+        let command = command.trim();
+        if command.is_empty() {
+            return;
+        }
+        let Some(active_id) = self.active_tab.clone() else {
+            self.status = t!("quick_command_no_terminal").into();
+            cx.notify();
+            return;
+        };
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == active_id) else {
+            return;
+        };
+
+        let normalized = command.replace("\r\n", "\r").replace('\n', "\r");
+        let mut bytes = normalized.into_bytes();
+        if !bytes.ends_with(b"\r") {
+            bytes.push(b'\r');
+        }
+        tab.send_backend(BackendCommand::Input(bytes));
+
+        self.status = t!("quick_command_sent", command = command).into();
+        cx.notify();
+    }
+
+    pub(crate) fn remove_quick_command(&mut self, command_id: &str, cx: &mut Context<Self>) {
+        let mut commands = self.config.quick_commands().to_vec();
+        commands.retain(|command| command.id != command_id);
+        self.config.set_quick_commands(commands);
+        if let Err(err) = self.config.save() {
+            tracing::warn!("failed to save config: {err:#}");
+        }
+        self.status = t!("quick_command_deleted").into();
+        cx.notify();
+    }
+
+    pub(crate) fn close_quick_commands(&mut self, cx: &mut Context<Self>) {
+        let changed = self.show_quick_commands || self.selected_quick_command.is_some();
+        self.show_quick_commands = false;
+        self.selected_quick_command = None;
+        if changed {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn selector_entries(&self) -> Vec<SelectorEntry> {
         let mut entries = vec![SelectorEntry::Local, SelectorEntry::NewSsh];
         entries.extend(

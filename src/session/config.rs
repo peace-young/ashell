@@ -184,6 +184,27 @@ pub enum CursorStyle {
     BeamBlink,
 }
 
+/// A frequently-used command stored in the sidebar for one-click execution.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuickCommand {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub command: String,
+}
+
+impl QuickCommand {
+    pub fn new(name: String, command: String) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            name,
+            command,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfigFile {
     #[serde(default = "default_follow_system_theme")]
@@ -214,6 +235,8 @@ pub struct ConfigFile {
     pub cursor_style: CursorStyle,
     #[serde(default)]
     pub sessions: Vec<Session>,
+    #[serde(default)]
+    pub quick_commands: Vec<QuickCommand>,
     #[serde(default)]
     pub window_bounds: Option<SavedWindowBounds>,
     #[serde(default)]
@@ -333,6 +356,7 @@ impl Default for ConfigFile {
             title_bar_style: TitleBarStyle::default(),
             cursor_style: CursorStyle::default(),
             sessions: Vec::new(),
+            quick_commands: Vec::new(),
             window_bounds: None,
             workspace_panels: None,
             body_panels: None,
@@ -457,6 +481,14 @@ impl ConfigStore {
 
     pub fn replace_sessions(&mut self, sessions: Vec<Session>) {
         self.cache.sessions = sessions;
+    }
+
+    pub fn quick_commands(&self) -> &[QuickCommand] {
+        &self.cache.quick_commands
+    }
+
+    pub fn set_quick_commands(&mut self, quick_commands: Vec<QuickCommand>) {
+        self.cache.quick_commands = quick_commands;
     }
 
     pub fn sync_endpoint(&self) -> &str {
@@ -864,6 +896,7 @@ impl ConfigStore {
         disk_config.terminal_font_family = local_config.terminal_font_family;
         disk_config.title_bar_style = local_config.title_bar_style;
         disk_config.cursor_style = local_config.cursor_style;
+        disk_config.quick_commands = local_config.quick_commands;
         disk_config.window_bounds = local_config.window_bounds;
         disk_config.workspace_panels = local_config.workspace_panels;
         disk_config.body_panels = local_config.body_panels;
