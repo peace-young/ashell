@@ -390,11 +390,8 @@ impl TerminalElement {
         let mut underlines = Vec::new();
         let mut current_run: Option<BatchedTextRun> = None;
 
-        // Retrieve cached keyword highlights and merge with search highlights
-        let mut highlights = self.snapshot.highlights.clone();
-        if let Some(sm) = self.search_highlights.as_ref() {
-            highlights.extend(sm.iter().map(|(k, v)| (*k, *v)));
-        }
+        // Cached keyword highlights are applied to the text color below.
+        let highlights = self.snapshot.highlights.clone();
 
         for render_cell in &self.snapshot.cells {
             let cell = &render_cell.cell;
@@ -407,8 +404,14 @@ impl TerminalElement {
             let selected = self.snapshot.selection.is_some_and(|selection| {
                 selection_contains(selection, render_cell.row, render_cell.col)
             });
+            let cell_position = (render_cell.row, render_cell.col);
+            let search_highlight = self
+                .search_highlights
+                .as_ref()
+                .and_then(|highlights| highlights.get(&cell_position))
+                .copied();
             let bg = color_to_hsla(cell.bg, false, cx);
-            if selected || !is_default_bg(cell.bg) || cell.flags.contains(Flags::INVERSE) {
+            if selected {
                 rects.push(LayoutRect {
                     row: render_cell.row,
                     col: render_cell.col,
@@ -417,14 +420,39 @@ impl TerminalElement {
                     } else {
                         1
                     },
-                    color: if selected {
-                        cx.theme().selection
-                    } else if cell.flags.contains(Flags::INVERSE) {
-                        color_to_hsla(cell.fg, true, cx)
-                    } else {
-                        bg
-                    },
+                    color: cx.theme().selection,
                 });
+            } else {
+                if !is_default_bg(cell.bg) || cell.flags.contains(Flags::INVERSE) {
+                    rects.push(LayoutRect {
+                        row: render_cell.row,
+                        col: render_cell.col,
+                        cells: if cell.flags.contains(Flags::WIDE_CHAR) {
+                            2
+                        } else {
+                            1
+                        },
+                        color: if cell.flags.contains(Flags::INVERSE) {
+                            color_to_hsla(cell.fg, true, cx)
+                        } else {
+                            bg
+                        },
+                    });
+                }
+                // Search matches are drawn as a background tint behind the
+                // text, keeping the original foreground color readable.
+                if let Some(search_background) = search_highlight {
+                    rects.push(LayoutRect {
+                        row: render_cell.row,
+                        col: render_cell.col,
+                        cells: if cell.flags.contains(Flags::WIDE_CHAR) {
+                            2
+                        } else {
+                            1
+                        },
+                        color: search_background,
+                    });
+                }
             }
 
             if is_blank(cell) {

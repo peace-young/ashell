@@ -1,5 +1,6 @@
 pub mod config_sync;
 pub mod constants;
+pub mod controls;
 pub mod dialogs;
 pub mod keybinding_recorder;
 pub mod resizable;
@@ -199,6 +200,7 @@ pub(crate) enum DialogKind {
     SessionSelector,
     Transfers,
     NewSsh,
+    QuickCommand,
 }
 
 pub(crate) struct Ashell {
@@ -238,10 +240,14 @@ pub(crate) struct Ashell {
     pub(crate) sync_in_progress: bool,
     pub(crate) sync_status: SharedString,
     pub(crate) sftp_path_input: Entity<InputState>,
+    pub(crate) quick_command_filter_input: Entity<InputState>,
+    pub(crate) quick_command_name_input: Entity<InputState>,
+    pub(crate) quick_command_command_input: Entity<InputState>,
     pub(crate) ssh_auth_method: AuthMethod,
     pub(crate) ssh_config_entries: Vec<SshConfigEntry>,
     pub(crate) ssh_config_selected: Option<usize>,
     pub(crate) editing_session_id: Option<String>,
+    pub(crate) editing_quick_command: Option<String>,
     pub(crate) follow_system_theme: bool,
     pub(crate) theme_mode: ThemeMode,
     pub(crate) light_theme_name: SharedString,
@@ -275,6 +281,8 @@ pub(crate) struct Ashell {
     pub(crate) show_hidden_files: bool,
     pub(crate) transfers: Vec<crate::terminal::Transfer>,
     pub(crate) show_transfers_dialog: bool,
+    pub(crate) show_quick_commands: bool,
+    pub(crate) selected_quick_command: Option<String>,
     pub(crate) system_status: Option<SharedString>,
     pub(crate) pane_root: PaneLayout,
     pub(crate) focused_pane_path: Vec<usize>,
@@ -422,6 +430,16 @@ impl Ashell {
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("new_folder").to_string()));
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("search").to_string()));
+        let quick_command_name_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("quick_command_name_placeholder").to_string())
+        });
+        let quick_command_command_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t!("quick_command_command_placeholder").to_string())
+        });
+        let quick_command_filter_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("filter_quick_commands").to_string())
+        });
         let config = ConfigStore::load().unwrap_or_else(|err| {
             tracing::warn!("failed to load config: {err:#}");
             ConfigStore::in_memory()
@@ -523,6 +541,9 @@ impl Ashell {
             cx.subscribe_in(&sftp_path_input, window, Self::on_input_event),
             cx.subscribe_in(&sftp_new_folder_input, window, Self::on_input_event),
             cx.subscribe_in(&search_input, window, Self::on_input_event),
+            cx.subscribe_in(&quick_command_filter_input, window, Self::on_input_event),
+            cx.subscribe_in(&quick_command_name_input, window, Self::on_input_event),
+            cx.subscribe_in(&quick_command_command_input, window, Self::on_input_event),
             cx.subscribe_in(&sync_endpoint_input, window, Self::on_input_event),
             cx.subscribe_in(&sync_username_input, window, Self::on_input_event),
             cx.subscribe_in(&sync_webdav_password_input, window, Self::on_input_event),
@@ -620,10 +641,14 @@ impl Ashell {
             sync_in_progress: false,
             sync_status: t!("sync_not_run").into(),
             sftp_path_input,
+            quick_command_filter_input,
+            quick_command_name_input,
+            quick_command_command_input,
             ssh_auth_method: AuthMethod::Password,
             ssh_config_entries: crate::session::ssh_config::parse_ssh_config().unwrap_or_default(),
             ssh_config_selected: None,
             editing_session_id: None,
+            editing_quick_command: None,
             follow_system_theme,
             theme_mode,
             light_theme_name,
@@ -674,6 +699,8 @@ impl Ashell {
                 transfers
             },
             show_transfers_dialog: false,
+            show_quick_commands: false,
+            selected_quick_command: None,
             system_status: None,
             terminal_bounds: HashMap::new(),
             terminal_selecting: false,
