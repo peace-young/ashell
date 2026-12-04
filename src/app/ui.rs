@@ -2722,10 +2722,10 @@ impl Ashell {
                         tab_id.to_string(),
                         this.search_highlight_map(
                             tab_id,
-                            // Light yellow background for matches; a stronger
-                            // yellow marks the current match.
-                            hsla(50.0 / 360.0, 0.9, 0.68, 0.45),
-                            hsla(45.0 / 360.0, 1.0, 0.55, 0.75),
+                            // Yellow background for matches; orange marks
+                            // the current match.
+                            hsla(45.0 / 360.0, 0.93, 0.53, 0.9),
+                            hsla(35.0 / 360.0, 1.0, 0.5, 0.95),
                         ),
                     ));
                 let scrollbar = this.terminal_scrollbars.entry(tab_id.clone()).or_default();

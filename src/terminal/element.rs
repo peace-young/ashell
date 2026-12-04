@@ -440,7 +440,7 @@ impl TerminalElement {
                     });
                 }
                 // Search matches are drawn as a background tint behind the
-                // text, keeping the original foreground color readable.
+                // text; the text itself is drawn in black for contrast.
                 if let Some(search_background) = search_highlight {
                     rects.push(LayoutRect {
                         row: render_cell.row,
@@ -467,6 +467,14 @@ impl TerminalElement {
             // Apply keyword highlight color if this cell was matched.
             if let Some(&hl_color) = highlights.get(&(render_cell.row, render_cell.col)) {
                 style.color = hl_color;
+            }
+
+            // Search matches get a yellow background tint; draw the text in
+            // black so it stays readable (like vim's Search highlight).
+            // Skipped for selected cells: there the search background is not
+            // drawn and the selection colors apply instead.
+            if search_highlight.is_some() && !selected {
+                style.color = Hsla::from(rgb(0x000000));
             }
 
             // Apply hover underline if mouse is hovering over this URL
